@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamBox · Catálogo</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e5e5e5;color:#292929;font-family:Arial,sans-serif}
+header{background:#252525;color:white;padding:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.logo{font-size:27px;font-weight:bold}
+nav{background:#d6d6d6;padding:12px;display:flex;gap:10px;flex-wrap:wrap}
+button{cursor:pointer;border:1px solid #aaa;background:white;padding:11px 15px;border-radius:4px;color:#292929}
+button:hover{background:#d1d1d1}
+button:disabled{opacity:.55;cursor:not-allowed}
+nav button.active{background:#252525;color:white;border-color:#252525}
+main{padding:20px}
+h2{border-bottom:2px solid #ccc;padding-bottom:10px}
+.search{width:100%;padding:13px;border:1px solid #bbb;border-radius:4px;margin-bottom:20px}
+.catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:18px}
+.card{background:white;border:1px solid #ccc;padding:9px;border-radius:5px;cursor:pointer;min-width:0;transition:transform .12s ease,border-color .12s ease}
+.card:hover{border-color:#555;transform:translateY(-2px)}
+.poster-wrap{width:100%;height:205px;background:#d8d8d8;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:3px}
+.card img{display:block;width:100%;height:100%;object-fit:cover}
+.poster-placeholder{color:#777;font-size:13px;text-align:center;padding:10px}
+.card h3{font-size:15px;margin:10px 0 5px;overflow-wrap:anywhere}
+.card p{font-size:12px;color:#777;margin:0}
+.empty-message{background:white;border:1px dashed #bbb;border-radius:5px;padding:25px;text-align:center;color:#777;grid-column:1/-1}
+.player,.series-page,.auth-panel{display:none;background:white;padding:18px;border:1px solid #ccc;border-radius:5px;margin-top:15px}
+.auth-panel input{display:block;width:100%;margin:10px 0;padding:12px;border:1px solid #bbb;border-radius:4px}
+.auth-panel{max-width:520px;margin:24px auto}
+.auth-panel button{margin:5px 5px 5px 0}
+.auth-message{padding:10px;background:#f1f1f1;border-radius:4px;margin-top:12px;overflow-wrap:anywhere}
+.episode{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f0f0f0;border:1px solid #ddd;padding:12px;margin:8px 0;border-radius:4px}
+.episode button{flex-shrink:0}
+.season-title{margin-top:25px;padding:10px;background:#e5e5e5}
+.video-frame{background:#111;width:100%;margin-top:18px;border-radius:5px;overflow:hidden}
+.video-frame video{display:block;width:100%;max-height:75vh;background:black}
+.fullscreen-btn{margin-top:12px;background:#333;color:white}
+.countdown-box{display:none;background:#e9e9e9;border:1px solid #ccc;padding:18px;margin-top:18px;border-radius:5px;text-align:center}
+.countdown-number{font-size:38px;font-weight:bold;margin:15px}
+.countdown-box button{margin:5px}
+.next-play-btn{background:#333;color:white}
+.video-error{display:none;color:#a33;padding:12px;background:#fff0f0}
+footer{margin-top:40px;background:#252525;color:white;padding:20px;text-align:center}
+#userBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+#userEmail{overflow-wrap:anywhere}
+@media(max-width:500px){header{align-items:flex-start}.episode{flex-wrap:wrap}main{padding:12px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">STREAMBOX</div>
+  <div id="userBar" style="display:none">
+    <span id="userEmail"></span>
+    <button type="button" onclick="signOut()">Cerrar sesión</button>
+  </div>
+  <div id="tagline">Tu videoteca digital</div>
+</header>
+
+<section class="auth-panel" id="authPanel">
+  <h2>Bienvenido a StreamBox</h2>
+  <p>Inicia sesión o crea una cuenta gratuita para ver el catálogo.</p>
+  <form id="loginForm">
+    <input id="authEmail" type="email" placeholder="Correo electrónico" autocomplete="email" required>
+    <input id="authPassword" type="password" placeholder="Contraseña (mínimo 6 caracteres)" autocomplete="current-password" minlength="6" required>
+    <input id="displayName" type="text" placeholder="Tu nombre (solo para registrarte)" autocomplete="name">
+    <button type="submit">Iniciar sesión</button>
+    <button type="button" onclick="registerAccount()">Crear cuenta gratuita</button>
+  </form>
+  <div class="auth-message" id="authMessage" aria-live="polite">Conéctate para continuar.</div>
+</section>
+
+<nav id="mainNav" style="display:none">
+  <button id="btnAll" class="active" onclick="showSection('all')">Inicio</button>
+  <button id="btnSeries" onclick="showSection('series')">Series</button>
+  <button id="btnMovies" onclick="showSection('movies')">Películas</button>
+</nav>
+
+<main id="appMain" style="display:none">
+  <section id="home">
+    <h2 id="sectionTitle">Catálogo audiovisual</h2>
+    <input class="search" id="search" placeholder="Buscar películas y series..." oninput="renderCatalog()">
+    <div class="catalog" id="catalog"></div>
+  </section>
+
+  <section class="series-page" id="seriesPage">
+    <button type="button" onclick="showSection(currentSection)">← Volver</button>
+    <h2 id="seriesTitle"></h2>
+    <p id="seriesDescription"></p>
+    <div id="episodeList"></div>
+  </section>
+
+  <section class="player" id="player">
+    <button type="button" onclick="closePlayer()">← Volver</button>
+    <h2 id="playerTitle"></h2>
+    <p id="playerDescription"></p>
+    <div id="videoContainer"></div>
+  </section>
+</main>
+
+<footer>STREAMBOX · Videoteca digital</footer>
+
+<script>
+const SUPABASE_URL = "https://wkbconnbnntwiepqkgck.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_-DE1_sYlliGtBO7fdWdZZw_CLMulONE";
+const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let contents = [];
+let currentUser = null;
+let currentSection = "all";
+let currentView = "home";
+let countdownTimer = null;
+
+function makeId() {
+  return (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+        const r = Math.random() * 16 | 0;
+        return (c === "x" ? r : (r & 3 | 8)).toString(16);
+      });
+}
+
+function validUrl(value) {
+  try {
+    const u = new URL(value);
+    return (u.protocol === "https:" || u.protocol === "http:") && !!u.hostname;
+  } catch {
+    return false;
+  }
+}
+
+function getVideoType(value) {
+  try {
+    const p = new URL(value).pathname.toLowerCase();
+    if (p.endsWith(".mp4") || p.endsWith(".m4v")) return "video/mp4";
+    if (p.endsWith(".webm")) return "video/webm";
+    if (p.endsWith(".ogg") || p.endsWith(".ogv")) return "video/ogg";
+    if (p.endsWith(".mov")) return "video/quicktime";
+    return "";
+  } catch {
+    return "";
+  }
+}
+
+function normalizeEpisode(ep) {
+  return {
+    id: String(ep.id || makeId()),
+    season: Math.max(1, Number(ep.season) || 1),
+    number: Math.max(1, Number(ep.number) || 1),
+    title: String(ep.title || "Capítulo"),
+    video: String(ep.video || "")
+  };
+}
+
+function fromDatabase(row) {
+  const eps = Array.isArray(row.episodes) ? row.episodes : [];
+  return {
+    id: String(row.id),
+    title: String(row.title || "Sin título"),
+    type: row.type === "movie" ? "movie" : "series",
+    description: String(row.synopsis || ""),
+    poster: String(row.poster_url || ""),
+    video: String(row.video_url || ""),
+    episodes: eps.map(normalizeEpisode),
+    published: row.published !== false
+  };
+}
+
+function setAuthMessage(message) {
+  document.getElementById("authMessage").textContent = message;
+}
+
+function showAuth(message) {
+  document.getElementById("authPanel").style.display = "block";
+  document.getElementById("mainNav").style.display = "none";
+  document.getElementById("appMain").style.display = "none";
+  document.getElementById("userBar").style.display = "none";
+  document.getElementById("tagline").style.display = "block";
+  if (message) setAuthMessage(message);
+}
+
+function showApp() {
+  document.getElementById("authPanel").style.display = "none";
+  document.getElementById("mainNav").style.display = "flex";
+  document.getElementById("appMain").style.display = "block";
+  document.getElementById("userBar").style.display = "flex";
+  document.getElementById("tagline").style.display = "none";
+  document.getElementById("userEmail").textContent = currentUser.email || "Usuario";
+}
+
+async function loadCloudContents() {
+  const { data, error } = await client
+    .from("contents")
+    .select("id,type,title,synopsis,poster_url,published,created_at,video_url,episodes")
+    .eq("published", true)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error("No se pudo cargar el catálogo: " + error.message);
+  contents = (data || []).map(fromDatabase);
+  renderCatalog();
+}
+
+async function refreshApp() {
+  if (!currentUser) return;
+  try {
+    showApp();
+    await loadCloudContents();
+  } catch (err) {
+    console.error(err);
+    showAuth(err.message);
+  }
+}
+
+async function signOut() {
+  const { error } = await client.auth.signOut();
+  if (error) setAuthMessage("No se pudo cerrar sesión: " + error.message);
+  contents = [];
+  currentUser = null;
+  showAuth("Sesión cerrada.");
+}
+
+document.getElementById("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  setAuthMessage("Iniciando sesión...");
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) {
+    setAuthMessage("No se pudo iniciar sesión: " + error.message);
+    return;
+  }
+  currentUser = data.user;
+  await refreshApp();
+});
+
+async function registerAccount() {
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const displayName = document.getElementById("displayName").value.trim();
+  if (!email || password.length < 6) {
+    setAuthMessage("Introduce un correo y una contraseña de al menos 6 caracteres.");
+    return;
+  }
+  setAuthMessage("Creando cuenta...");
+  const { data, error } = await client.auth.signUp({
+    email,
+    password,
+    options: { data: { display_name: displayName || email.split("@")[0] } }
+  });
+  if (error) {
+    setAuthMessage("No se pudo crear la cuenta: " + error.message);
+    return;
+  }
+  if (data.session && data.user) {
+    currentUser = data.user;
+    await refreshApp();
+  } else {
+    setAuthMessage("Cuenta creada. Revisa tu correo para confirmar la dirección y después inicia sesión.");
+  }
+}
+
+function updateNavigation(activeId) {
+  ["btnAll", "btnSeries", "btnMovies"].forEach(id => {
+    document.getElementById(id).classList.toggle("active", id === activeId);
+  });
+}
+
+function stopVideo() {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+  const c = document.getElementById("videoContainer");
+  const v = c.querySelector("video");
+  if (v) {
+    v.pause();
+    v.removeAttribute("src");
+    v.querySelectorAll("source").forEach(s => s.remove());
+    v.load();
+  }
+  c.innerHTML = "";
+}
+
+function hideAll() {
+  stopVideo();
+  ["home", "player", "seriesPage"].forEach(id => {
+    document.getElementById(id).style.display = "none";
+  });
+}
+
+function showSection(section) {
+  if (!["all", "series", "movies"].includes(section)) section = "all";
+  hideAll();
+  currentSection = section;
+  currentView = "home";
+  document.getElementById("home").style.display = "block";
+  document.getElementById("sectionTitle").textContent =
+    ({ all: "Catálogo audiovisual", series: "Nuestras series", movies: "Nuestras películas" })[section];
+  updateNavigation(({ all: "btnAll", series: "btnSeries", movies: "btnMovies" })[section]);
+  renderCatalog();
+}
+
+function renderCatalog() {
+  const catalog = document.getElementById("catalog");
+  const query = document.getElementById("search").value.trim().toLowerCase();
+  catalog.innerHTML = "";
+
+  const filtered = contents.filter(item => {
+    const typeOK =
+      currentSection === "all" ||
+      (currentSection === "series" && item.type === "series") ||
+      (currentSection === "movies" && item.type === "movie");
+    return typeOK && (item.title + " " + item.description).toLowerCase().includes(query);
+  });
+
+  if (!filtered.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-message";
+    empty.textContent =
+      currentSection === "series"
+        ? "Todavía no hay series publicadas."
+        : currentSection === "movies"
+          ? "Todavía no hay películas publicadas."
+          : "Todavía no hay contenido publicado.";
+    catalog.appendChild(empty);
+    return;
+  }
+
+  filtered.forEach(item => {
+    const card = document.createElement("article");
+    card.className = "card";
+
+    const wrap = document.createElement("div");
+    wrap.className = "poster-wrap";
+    if (validUrl(item.poster)) {
+      const img = document.createElement("img");
+      img.src = item.poster;
+      img.alt = "Portada de " + item.title;
+      img.loading = "lazy";
+      img.onerror = () => {
+        wrap.innerHTML = "";
+        const f = document.createElement("div");
+        f.className = "poster-placeholder";
+        f.textContent = "Portada no disponible";
+        wrap.appendChild(f);
+      };
+      wrap.appendChild(img);
+    } else {
+      const f = document.createElement("div");
+      f.className = "poster-placeholder";
+      f.textContent = "Sin portada";
+      wrap.appendChild(f);
+    }
+
+    const title = document.createElement("h3");
+    title.textContent = item.title;
+
+    const info = document.createElement("p");
+    info.textContent = item.type === "series" ? "Serie · " + item.episodes.length + " capítulos" : "Película";
+
+    card.append(wrap, title, info);
+    card.onclick = () =>
+      item.type === "series"
+        ? openSeries(item.id)
+        : playContent(item.title, item.description, item.video);
+    catalog.appendChild(card);
+  });
+}
+
+function openSeries(id) {
+  hideAll();
+  currentView = "series";
+  const series = contents.find(x => x.id === id);
+  if (!series) return;
+
+  document.getElementById("seriesPage").style.display = "block";
+  document.getElementById("seriesTitle").textContent = series.title;
+  document.getElementById("seriesDescription").textContent = series.description;
+  updateNavigation(null);
+
+  const list = document.getElementById("episodeList");
+  list.innerHTML = "";
+  const episodes = series.episodes || [];
+  const seasons = [...new Set(episodes.map(ep => Number(ep.season)))].sort((a, b) => a - b);
+
+  if (!seasons.length) {
+    list.textContent = "Todavía no hay capítulos agregados.";
+    return;
+  }
+
+  const ordered = [...episodes].sort((a, b) => Number(a.season) - Number(b.season) || Number(a.number) - Number(b.number));
+  seasons.forEach(season => {
+    const h = document.createElement("h3");
+    h.className = "season-title";
+    h.textContent = "Temporada " + season;
+    list.appendChild(h);
+
+    episodes
+      .filter(ep => Number(ep.season) === season)
+      .sort((a, b) => a.number - b.number)
+      .forEach(ep => {
+        const row = document.createElement("div");
+        row.className = "episode";
+        const name = document.createElement("span");
+        name.textContent = "Capítulo " + ep.number + " — " + ep.title;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "▶ Reproducir";
+        btn.onclick = () => {
+          const index = ordered.findIndex(x => x.id === ep.id);
+          playContent(
+            series.title + " · " + ep.title,
+            "Temporada " + ep.season + " · Capítulo " + ep.number,
+            ep.video,
+            { seriesTitle: series.title, episodes: ordered, nextIndex: index + 1 }
+          );
+        };
+        row.append(name, btn);
+        list.appendChild(row);
+      });
+  });
+}
+
+function playContent(title, description, url, queue = null) {
+  hideAll();
+  currentView = "player";
+  document.getElementById("player").style.display = "block";
+  document.getElementById("playerTitle").textContent = title;
+  document.getElementById("playerDescription").textContent = description || "";
+  updateNavigation(null);
+
+  const container = document.getElementById("videoContainer");
+  if (!validUrl(url)) {
+    container.textContent = "No hay un enlace de vídeo válido disponible.";
+    return;
+  }
+
+  const frame = document.createElement("div");
+  frame.className = "video-frame";
+  const video = document.createElement("video");
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.setAttribute("playsinline", "");
+
+  const source = document.createElement("source");
+  source.src = url;
+  const mime = getVideoType(url);
+  if (mime) source.type = mime;
+
+  video.appendChild(source);
+  frame.appendChild(video);
+  container.appendChild(frame);
+
+  const fullscreen = document.createElement("button");
+  fullscreen.type = "button";
+  fullscreen.className = "fullscreen-btn";
+  fullscreen.textContent = "⛶ Pantalla completa";
+  fullscreen.onclick = async () => {
+    try {
+      if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      else if (frame.requestFullscreen) await frame.requestFullscreen();
+      else if (video.requestFullscreen) await video.requestFullscreen();
+    } catch {
+      // Ignorado si el navegador bloquea pantalla completa sin gesto directo
+    }
+  };
+  container.appendChild(fullscreen);
+
+  const error = document.createElement("p");
+  error.className = "video-error";
+  error.textContent = "No se pudo cargar el vídeo. Comprueba que el enlace sea directo y compatible.";
+  container.appendChild(error);
+  video.addEventListener("error", () => {
+    error.style.display = "block";
+  });
+
+  if (queue && queue.nextIndex < queue.episodes.length) {
+    const next = queue.episodes[queue.nextIndex];
+    const box = document.createElement("div");
+    box.className = "countdown-box";
+    const h = document.createElement("h3");
+    h.textContent = "Siguiente capítulo";
+    const n = document.createElement("p");
+    n.textContent = queue.seriesTitle + " · " + next.title;
+    const num = document.createElement("div");
+    num.className = "countdown-number";
+    num.textContent = "10";
+    const now = document.createElement("button");
+    now.type = "button";
+    now.className = "next-play-btn";
+    now.textContent = "▶ Reproducir ahora";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Cancelar";
+    box.append(h, n, num, now, cancel);
+    container.appendChild(box);
+
+    let seconds = 10;
+    function playNext() {
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+      const ep = queue.episodes[queue.nextIndex];
+      playContent(
+        queue.seriesTitle + " · " + ep.title,
+        "Temporada " + ep.season + " · Capítulo " + ep.number,
+        ep.video,
+        { seriesTitle: queue.seriesTitle, episodes: queue.episodes, nextIndex: queue.nextIndex + 1 }
+      );
+    }
+
+    function startCountdown() {
+      if (countdownTimer) clearInterval(countdownTimer);
+      seconds = 10;
+      num.textContent = seconds;
+      box.style.display = "block";
+      countdownTimer = setInterval(() => {
+        seconds--;
+        num.textContent = seconds;
+        if (seconds <= 0) playNext();
+      }, 1000);
+    }
+
+    now.onclick = playNext;
+    cancel.onclick = () => {
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+      box.style.display = "none";
+    };
+    video.addEventListener("ended", startCountdown);
+  }
+
+  const attempt = video.play();
+  if (attempt && attempt.catch) attempt.catch(() => {});
+}
+
+function closePlayer() {
+  if (currentView === "player") showSection(currentSection);
+}
+
+client.auth.onAuthStateChange((event, session) => {
+  if (session && session.user) {
+    currentUser = session.user;
+    setTimeout(() => refreshApp(), 0);
+  } else {
+    currentUser = null;
+    contents = [];
+    showAuth("Inicia sesión o crea una cuenta para entrar.");
+  }
+});
+
+(async function init() {
+  showAuth("Comprobando sesión...");
+  const { data, error } = await client.auth.getSession();
+  if (error) {
+    showAuth("No se pudo comprobar la sesión: " + error.message);
+    return;
+  }
+  if (data.session) {
+    currentUser = data.session.user;
+    await refreshApp();
+  } else {
+    showAuth("Inicia sesión o crea una cuenta gratuita.");
+  }
+})();
+</script>
+</body>
+</html>
